@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   checkin:
@@ -90,7 +90,12 @@ jobs:
           PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
-        run: python trae_checkin.py
+        run: |
+          set +e
+          python trae_checkin.py > trae_result.txt 2>&1
+          code=$?
+          cat trae_result.txt
+          exit $code
 
       - name: Encrypt state
         if: ${{ always() && env.TRAE_CACHE_KEY != '' }}
@@ -112,3 +117,23 @@ jobs:
         with:
           path: .trae-cache/state.enc
           key: trae-state-v1-${{ github.run_id }}
+
+      - name: Publish result file
+        if: always()
+        run: |
+          {
+            echo "## Trae AutoCheckin Daily"
+            echo ""
+            echo "- 运行时间：$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S 北京时间')"
+            echo ""
+            if [ -f trae_result.txt ]; then
+              grep -E "签到|积分|已签|领取|余额|成功|失败|错误|9074|9004|9095" trae_result.txt | tail -40
+            else
+              echo "- 未产出运行输出，请查看上方日志"
+            fi
+          } > last-run-result.md
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout "${{ github.ref_name }}"
+          git add last-run-result.md
+          git diff --cached --quiet || { git commit -m "chore: update last run result [skip ci]" && git push; }
